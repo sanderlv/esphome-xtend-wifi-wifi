@@ -11,6 +11,8 @@ Read and adjust your **Intergas Xtend** hybrid heat pump in **Home Assistant**, 
 - **OTA updates** for both boards, including the one on the Xtend's network.
 - **Diagnostics**: data watchdog, link and WiFi health, remote restart.
 
+<img width="420" alt="Xtend service parameters in Home Assistant" src="images/xtend-parameters.gif" />
+
 ## How it works
 
 The Xtend has no ethernet. Its local API (`10.20.30.1`) is only reachable on the Xtend's own WiFi access point, and one ESP32 cannot be on two WiFi networks at the same time. So two boards share the work and talk over UART:
