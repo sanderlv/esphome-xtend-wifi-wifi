@@ -5,18 +5,23 @@
 # (with api: and no client connected, ESPHome reboots it every 15 minutes).
 #
 # Wiring: GPIO16 (TX) -> ESP-2 GPIO16 (RX)   data
-#         GPIO18 (RX) <- ESP-2 GPIO18 (TX)   commands (maintenance / restart)
+#         GPIO18 (RX) <- ESP-2 GPIO18 (TX)   commands (maintenance / restart / parameters)
 #
 # OTA: press "Xtend Poller Maintenance Mode" on ESP-2 in Home Assistant.
 # ESP-1 then joins your home WiFi for 10 minutes so it can be flashed from the
 # ESPHome dashboard. Any reboot (including the one after the OTA) returns it
 # to the Xtend WiFi.
+#
+# Service parameters (P000-P255): read every 5 minutes without login and
+# forwarded to ESP-2. A write ("SET Pnnn value" from ESP-2) logs in with the
+# service code first, writes one parameter and reads them all again.
 
 substitutions:
   xtend_ssid: "Xtend-XXXXXXXXXX"        # SSID of your Xtend
   xtend_password: "YOUR XTEND PASSWORD"  # WiFi password of your Xtend
   home_ssid: YOURSSID                    # home WiFi, only used in maintenance mode
   home_password: YOUR PASSWORD
+  xtend_service_code: "15"               # service menu code (15 is the default)
 
 esp32:
   board: lolin_s3_mini
@@ -27,6 +32,12 @@ esp32:
 
 esphome:
   name: esp-1
+  on_boot:
+    priority: -100
+    then:
+      # First parameter read shortly after boot, then every 5 minutes
+      - delay: 30s
+      - script.execute: read_params
 
 ota:
   platform: esphome
@@ -64,6 +75,19 @@ globals:
     restore_value: false
     initial_value: "false"
   - id: cmd_buffer
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  # Parameter write in progress: name (e.g. "P061"), value and login cookie
+  - id: write_name
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: write_value
+    type: int
+    restore_value: false
+    initial_value: "0"
+  - id: auth_cookie
     type: std::string
     restore_value: false
     initial_value: '""'
@@ -109,6 +133,146 @@ script:
       - logger.log: "Maintenance window over, rebooting to Xtend WiFi"
       - lambda: "App.safe_reboot();"
 
+  # Read all service parameters and forward them to ESP-2 as one line.
+  # Reading needs no login.
+  - id: read_params
+    mode: single
+    then:
+      - if:
+          condition:
+            and:
+              - lambda: "return !id(maintenance_mode);"
+              - wifi.connected:
+          then:
+            - http_request.get:
+                url: "http://10.20.30.1/api/params/values"
+                capture_response: true
+                max_response_buffer_size: 8192
+                on_response:
+                  then:
+                    - lambda: |-
+                        if (response->status_code != 200) {
+                          ESP_LOGW("xtend", "Parameters HTTP error: %d", response->status_code);
+                          return;
+                        }
+                        // The document holds only numbers: drop all whitespace to keep the line short
+                        std::string line;
+                        line.reserve(body.size() + 1);
+                        for (char c : body) {
+                          if (c != '\n' && c != '\r' && c != '\t' && c != ' ') line += c;
+                        }
+                        line += '\n';
+                        id(uart_bus).write_str(line.c_str());
+                        ESP_LOGI("xtend", "Parameters forwarded (%u bytes)", (unsigned) line.size());
+                on_error:
+                  then:
+                    - logger.log:
+                        level: WARN
+                        format: "Xtend parameters request failed"
+
+  # Write one service parameter: log in with the service code, write the value,
+  # report the result to ESP-2 and read all parameters again.
+  - id: write_param
+    mode: queued
+    max_runs: 5
+    parameters:
+      name: string
+      value: int
+    then:
+      - lambda: |-
+          id(write_name) = name;
+          id(write_value) = value;
+          id(auth_cookie).clear();
+      - if:
+          condition:
+            and:
+              - lambda: "return !id(maintenance_mode);"
+              - wifi.connected:
+          then:
+            - http_request.post:
+                url: "http://10.20.30.1/api/auth"
+                request_headers:
+                  Content-Type: application/json
+                body: '{"code":"${xtend_service_code}"}'
+                capture_response: true
+                max_response_buffer_size: 512
+                on_response:
+                  then:
+                    - lambda: |-
+                        if (response->status_code != 200) {
+                          ESP_LOGW("xtend", "Login HTTP error: %d", response->status_code);
+                          return;
+                        }
+                        // Answer looks like {"token": "<token>", "role": "SERVICE"}
+                        auto field = [&](const char *key) -> std::string {
+                          std::string k = std::string("\"") + key + "\"";
+                          size_t p = body.find(k);
+                          if (p == std::string::npos) return "";
+                          p = body.find(':', p + k.size());
+                          if (p == std::string::npos) return "";
+                          size_t a = body.find('"', p + 1);
+                          if (a == std::string::npos) return "";
+                          size_t b = body.find('"', a + 1);
+                          if (b == std::string::npos) return "";
+                          return body.substr(a + 1, b - a - 1);
+                        };
+                        std::string token = field("token");
+                        std::string role = field("role");
+                        if (token.empty()) {
+                          ESP_LOGW("xtend", "Login: no token in answer");
+                          return;
+                        }
+                        // Cookie is the token and the role joined without separator
+                        id(auth_cookie) = "auth=" + token + (role.empty() ? "SERVICE" : role);
+                on_error:
+                  then:
+                    - logger.log:
+                        level: WARN
+                        format: "Xtend login request failed"
+      - delay: 200ms
+      - if:
+          condition:
+            lambda: "return !id(auth_cookie).empty();"
+          then:
+            - http_request.post:
+                url: "http://10.20.30.1/api/params/values"
+                request_headers:
+                  Content-Type: application/json
+                  Cookie: !lambda "return id(auth_cookie).c_str();"
+                body: !lambda |-
+                  return "{\"params\":{\"" + id(write_name) + "\":" + std::to_string(id(write_value)) + "}}";
+                capture_response: true
+                max_response_buffer_size: 512
+                on_response:
+                  then:
+                    - lambda: |-
+                        bool ok = response->status_code == 200;
+                        ESP_LOGI("xtend", "Write %s = %d: HTTP %d", id(write_name).c_str(), id(write_value), response->status_code);
+                        id(report_write).execute(ok, ok ? std::string("OK") : "HTTP " + std::to_string(response->status_code));
+                on_error:
+                  then:
+                    - lambda: 'id(report_write).execute(false, std::string("no answer from Xtend"));'
+          else:
+            - lambda: 'id(report_write).execute(false, std::string("login failed"));'
+      - lambda: "id(auth_cookie).clear();"
+      # Read back so Home Assistant shows what the Xtend really stored
+      - delay: 2s
+      - lambda: "if (!id(read_params).is_running()) id(read_params).execute();"
+
+  # Result of a write, as one line for ESP-2
+  - id: report_write
+    mode: queued
+    max_runs: 5
+    parameters:
+      ok: bool
+      msg: string
+    then:
+      - lambda: |-
+          char buf[160];
+          snprintf(buf, sizeof(buf), "{\"param_write\":{\"param\":\"%s\",\"value\":%d,\"ok\":%s,\"msg\":\"%s\"}}\n",
+                   id(write_name).c_str(), id(write_value), ok ? "true" : "false", msg.c_str());
+          id(uart_bus).write_str(buf);
+
 interval:
   # Poll the Xtend API and forward the body as a single line
   - interval: 10s
@@ -150,6 +314,11 @@ interval:
                         id: http_ok
                         value: "false"
 
+  # Service parameters change rarely: read them every 5 minutes
+  - interval: 5min
+    then:
+      - lambda: "if (!id(read_params).is_running()) id(read_params).execute();"
+
   # Status line for ESP-2: signal, uptime, API state, current network
   - interval: 30s
     then:
@@ -182,6 +351,19 @@ interval:
               } else if (cmd == "REBOOT") {
                 ESP_LOGI("xtend", "Restart requested by ESP-2");
                 App.safe_reboot();
+              } else if (cmd == "PARAMS") {
+                if (!id(read_params).is_running()) id(read_params).execute();
+              } else if (cmd.rfind("SET P", 0) == 0) {
+                // "SET P061 62": write one parameter
+                int num = -1, val = 0;
+                if (sscanf(cmd.c_str(), "SET P%d %d", &num, &val) == 2 && num >= 0 && num <= 255) {
+                  char name[8];
+                  snprintf(name, sizeof(name), "P%03d", num);
+                  ESP_LOGI("xtend", "Write requested by ESP-2: %s = %d", name, val);
+                  id(write_param).execute(std::string(name), val);
+                } else {
+                  ESP_LOGW("xtend", "Invalid command: %s", cmd.c_str());
+                }
               }
             } else if (c != '\r' && id(cmd_buffer).size() < 32) {
               id(cmd_buffer) += (char) c;

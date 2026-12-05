@@ -8,7 +8,7 @@ This project enables real-time monitoring of 66+ sensors from your Intergas Xten
 
 **Tested firmware**
 
-Tested on Xtend firmware **V0.90** (web-app v0.6.2). Newer firmware (0.91 and up) may report some fields differently; see [issue #2](https://github.com/sanderlv/esphome-xtend-wifi-wifi/issues/2). Pull requests for newer firmware are welcome.
+Tested on Xtend firmware **V0.90** (web-app v0.6.2). Newer firmware (0.91 and up) may report some fields differently; see [issue #2](https://github.com/sanderlv/esphome-xtend-wifi-wifi/issues/2). Pull requests for newer firmware are welcome. Reading and writing the service parameters is also tested on V0.90.
 
 **Hardware Setup**
 
@@ -31,7 +31,7 @@ Only 1 board needs to be powered:
 | ESP-1 | ESP-2 | Purpose |
 |---|---|---|
 | GPIO16 (TX) | GPIO16 (RX) | Xtend data, ESP-1 to ESP-2 |
-| GPIO18 (RX) | GPIO18 (TX) | Commands, ESP-2 to ESP-1 (maintenance / restart) |
+| GPIO18 (RX) | GPIO18 (TX) | Commands, ESP-2 to ESP-1 (maintenance / restart / parameters) |
 | GND | GND | |
 | 5V | 5V | Power one board, the other is fed through this pin |
 
@@ -40,6 +40,37 @@ Only 1 board needs to be powered:
 - `esp-1.yaml`: set `xtend_ssid` / `xtend_password` (your Xtend's WiFi) and `home_ssid` / `home_password` (your home WiFi, only used for OTA).
 - `esp-2.yaml`: set `ssid` / `password` for your home WiFi and add `Fallback_Hotspot` to your `secrets.yaml`.
 - ESP-1 deliberately has no `api:`. It can never reach Home Assistant, and with `api:` but no client ESPHome reboots it every 15 minutes.
+- `xtend_service_code` in `esp-1.yaml` is the service menu code, used only to write parameters. 15 is the default from the installation manual.
+
+**Service parameters**
+
+The settings behind the service menu (P000–P255) are read every 5 minutes. Reading needs no login; a write logs in with the service code first, writes one parameter and reads them all back, so Home Assistant always shows what the Xtend really stored.
+
+Always available, under *Configuration* on the ESP-2 device page:
+
+| Entity | Parameter |
+|---|---|
+| Xtend P061 Max Compressor Speed Heating | P061, % |
+| Xtend P100 Hybrid Mode | P100 (select) |
+| Xtend P101 Minimum COP | P101 |
+| Xtend P102 Bivalent Point | P102: above this outside temperature the boiler may not assist |
+| Xtend P103 Boiler Only Below Outside Temperature | P103 |
+| Xtend P104 Heat Pump Stop Above Return Temperature | P104 |
+| Xtend P157 / P158 / P159 Skip Compressor Frequency 1 / 2 / 3 | P157–P159, 0 = off (resonance) |
+| Xtend P167 Silent Mode Compressor Percentage | P167, used when P172 = 2 |
+| Xtend P171 Silent Mode Off Below Outside Temperature | P171 |
+| Xtend P172 Silent Mode | P172 (select) |
+| Xtend P192 Heating Curve Slope | P192 |
+| Xtend P194 Max System Supply Temperature | P194, Xtend + boiler |
+| Xtend P210 Heating Curve Shift | P210 |
+
+Ranges come from the Xtend installation manual. P061 is not in the manual; 20–100 % is assumed.
+
+**Expert Mode** gives access to every parameter. Turn on **Xtend Expert Mode** (it switches itself off after 10 minutes), enter the number in **Xtend Parameter Number** (e.g. `123` for P123), read **Xtend Parameter Current Value**, enter **Xtend Parameter New Value** and press **Xtend Write Parameter**. Values here are raw, as the API gives them: P101 `20` means COP 2.0, P192 `50` means slope 0.50.
+
+**Xtend Parameter Write Status** shows the result of the last write. A value that is already set is not written again.
+
+⚠️ Wrong service parameters can stop your heating or damage the heat pump. Change only what you understand, write down the old value first, and do not automate frequent writes: every write is stored in the Xtend's memory.
 
 **OTA updates for ESP-1**
 
@@ -60,3 +91,4 @@ https://github.com/thomasvt1/xtend-bridge/blob/main/parse-message.js
 https://github.com/WillemD61/XTEND-plugin
 https://github.com/thomasvt1/xtend-bridge
 https://github.com/DSchoutsen/HA_connection_Xtend
+https://github.com/svdlinde42/ha-intergas-xtend-local-ap (service parameter API)

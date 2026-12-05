@@ -1,7 +1,11 @@
 # ESP-2 for the Xtend
 #
 # Wiring: GPIO16 (RX) <- ESP-1 GPIO16 (TX)   data
-#         GPIO18 (TX) -> ESP-1 GPIO18 (RX)   commands (maintenance / restart)
+#         GPIO18 (TX) -> ESP-1 GPIO18 (RX)   commands (maintenance / restart / parameters)
+#
+# Service parameters: a fixed set of useful parameters is always available as
+# number/select entities. "Xtend Expert Mode" (switches off after 10 minutes)
+# unlocks reading and writing any parameter P000-P255 by number.
 
 substitutions:
   esp_name: esp-2
@@ -91,6 +95,10 @@ globals:
     type: bool
     restore_value: false
     initial_value: "true"
+  # Service parameters as read from the Xtend: number (61 for P061) -> raw value
+  - id: xtend_params
+    type: std::map<int, int>
+    restore_value: false
 
 esphome:
   name: $esp_name
@@ -341,6 +349,11 @@ esphome:
                     bsm[4] = "Prepurge";
                     bsm[64] = "Rest";
                     bsm[8] = "Ignition";
+      # Ask ESP-1 for the service parameters, so they show up without waiting 5 minutes
+      - delay: 20s
+      - uart.write:
+          id: uart_bus
+          data: "PARAMS\n"
 
 interval:
   - interval: 50ms
@@ -365,6 +378,29 @@ interval:
                             id(poller_maintenance).publish_state(p["maint"] | false);
                             id(poller_ssid).publish_state(p["ssid"] | "");
                             id(poller_ip).publish_state(p["ip"] | "");
+                            return true;
+                          }
+
+                          // Service parameters from ESP-1: {"params":{"P000":1,...}}
+                          if (root["params"].is<JsonObject>()) {
+                            auto &pm = id(xtend_params);
+                            for (JsonPair kv : root["params"].as<JsonObject>()) {
+                              const char *k = kv.key().c_str();
+                              if (k[0] != 'P') continue;
+                              pm[atoi(k + 1)] = kv.value().as<int>();
+                            }
+                            id(last_link_ms) = millis();
+                            ESP_LOGI("xtend", "Received %u service parameters", (unsigned) pm.size());
+                            id(publish_params).execute();
+                            return true;
+                          }
+
+                          // Result of a parameter write from ESP-1
+                          if (root["param_write"].is<JsonObject>()) {
+                            JsonObject w = root["param_write"].as<JsonObject>();
+                            std::string s = std::string(w["param"] | "?") + " = " + std::to_string(w["value"] | 0) + ": " +
+                                            ((w["ok"] | false) ? "written" : std::string("failed, ") + (w["msg"] | ""));
+                            id(param_write_status).publish_state(s);
                             return true;
                           }
 
@@ -542,7 +578,389 @@ interval:
             if (!std::isnan(id(poller_uptime).state)) id(poller_uptime).publish_state(NAN);
           }
 
+script:
+  # Show the parameters from the Xtend in the entities below.
+  # Raw values are scaled where the service menu uses decimals (P101, P192).
+  - id: publish_params
+    then:
+      - lambda: |-
+          auto &pm = id(xtend_params);
+          auto num = [&](number::Number *n, int p, float factor) {
+            auto it = pm.find(p);
+            if (it != pm.end()) n->publish_state(it->second * factor);
+          };
+          auto sel = [&](select::Select *s, int p) {
+            auto it = pm.find(p);
+            if (it == pm.end() || it->second < 0) return;
+            auto opt = s->at((size_t) it->second);
+            if (opt.has_value()) s->publish_state(*opt);
+          };
+          num(id(p061), 61, 1.0f);
+          sel(id(p100), 100);
+          num(id(p101), 101, 0.1f);
+          num(id(p102), 102, 1.0f);
+          num(id(p103), 103, 1.0f);
+          num(id(p104), 104, 1.0f);
+          num(id(p157), 157, 1.0f);
+          num(id(p158), 158, 1.0f);
+          num(id(p159), 159, 1.0f);
+          num(id(p167), 167, 1.0f);
+          num(id(p171), 171, 1.0f);
+          sel(id(p172), 172);
+          num(id(p192), 192, 0.01f);
+          num(id(p194), 194, 1.0f);
+          num(id(p210), 210, 1.0f);
+      - script.execute: show_selected
+
+  # Expert Mode: show the current value of the chosen parameter number
+  - id: show_selected
+    then:
+      - lambda: |-
+          auto &pm = id(xtend_params);
+          auto it = pm.find((int) id(param_number).state);
+          id(param_current_value).publish_state(it != pm.end() ? (float) it->second : NAN);
+
+  # Send one parameter write to ESP-1 ("SET P061 62"). Value is the raw value.
+  - id: send_param
+    mode: queued
+    max_runs: 10
+    parameters:
+      num: int
+      value: int
+    then:
+      - lambda: |-
+          char name[8];
+          snprintf(name, sizeof(name), "P%03d", num);
+          auto &pm = id(xtend_params);
+          auto it = pm.find(num);
+          if (it == pm.end()) {
+            id(param_write_status).publish_state(std::string(name) + ": unknown parameter, nothing written");
+            return;
+          }
+          if (it->second == value) {
+            id(param_write_status).publish_state(std::string(name) + " = " + std::to_string(value) + ": unchanged, nothing written");
+            return;
+          }
+          char cmd[32];
+          snprintf(cmd, sizeof(cmd), "SET %s %d\n", name, value);
+          ESP_LOGI("xtend", "Writing %s = %d (was %d)", name, value, it->second);
+          id(uart_bus).write_str(cmd);
+          id(param_write_status).publish_state(std::string(name) + " = " + std::to_string(value) + ": writing...");
+
+  # Expert Mode switches itself off after 10 minutes
+  - id: expert_timeout
+    mode: restart
+    then:
+      - delay: 10min
+      - switch.turn_off: expert_mode
+
+switch:
+  - platform: template
+    name: "Xtend Expert Mode"
+    id: expert_mode
+    icon: mdi:shield-alert-outline
+    entity_category: config
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      # Fresh values before you start
+      - uart.write:
+          id: uart_bus
+          data: "PARAMS\n"
+      - script.execute: expert_timeout
+    turn_off_action:
+      - script.stop: expert_timeout
+
+# Fixed set of service parameters, always available.
+# Ranges from the Xtend installation manual (P061: not in the manual, 20-100 assumed).
+number:
+  - platform: template
+    name: "Xtend P061 Max Compressor Speed Heating"
+    id: p061
+    icon: mdi:speedometer
+    entity_category: config
+    mode: box
+    min_value: 20
+    max_value: 100
+    step: 1
+    unit_of_measurement: "%"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 61
+          value: !lambda "return (int) lroundf(x);"
+
+  - platform: template
+    name: "Xtend P101 Minimum COP"
+    id: p101
+    icon: mdi:gauge
+    entity_category: config
+    mode: box
+    min_value: 1.0
+    max_value: 10.0
+    step: 0.1
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 101
+          value: !lambda "return (int) lroundf(x * 10);"
+
+  - platform: template
+    name: "Xtend P102 Bivalent Point"
+    id: p102
+    icon: mdi:thermometer
+    entity_category: config
+    mode: box
+    min_value: -20
+    max_value: 30
+    step: 1
+    unit_of_measurement: "°C"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 102
+          value: !lambda "return (int) lroundf(x);"
+
+  - platform: template
+    name: "Xtend P103 Boiler Only Below Outside Temperature"
+    id: p103
+    icon: mdi:thermometer-low
+    entity_category: config
+    mode: box
+    min_value: -20
+    max_value: 30
+    step: 1
+    unit_of_measurement: "°C"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 103
+          value: !lambda "return (int) lroundf(x);"
+
+  - platform: template
+    name: "Xtend P104 Heat Pump Stop Above Return Temperature"
+    id: p104
+    icon: mdi:thermometer-high
+    entity_category: config
+    mode: box
+    min_value: 25
+    max_value: 75
+    step: 1
+    unit_of_measurement: "°C"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 104
+          value: !lambda "return (int) lroundf(x);"
+
+  - platform: template
+    name: "Xtend P157 Skip Compressor Frequency 1"
+    id: p157
+    icon: mdi:sine-wave
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 120
+    step: 1
+    unit_of_measurement: "Hz"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 157
+          value: !lambda "return (int) lroundf(x);"
+
+  - platform: template
+    name: "Xtend P158 Skip Compressor Frequency 2"
+    id: p158
+    icon: mdi:sine-wave
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 120
+    step: 1
+    unit_of_measurement: "Hz"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 158
+          value: !lambda "return (int) lroundf(x);"
+
+  - platform: template
+    name: "Xtend P159 Skip Compressor Frequency 3"
+    id: p159
+    icon: mdi:sine-wave
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 120
+    step: 1
+    unit_of_measurement: "Hz"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 159
+          value: !lambda "return (int) lroundf(x);"
+
+  - platform: template
+    name: "Xtend P167 Silent Mode Compressor Percentage"
+    id: p167
+    icon: mdi:volume-low
+    entity_category: config
+    mode: box
+    min_value: 20
+    max_value: 100
+    step: 1
+    unit_of_measurement: "%"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 167
+          value: !lambda "return (int) lroundf(x);"
+
+  - platform: template
+    name: "Xtend P171 Silent Mode Off Below Outside Temperature"
+    id: p171
+    icon: mdi:thermometer-low
+    entity_category: config
+    mode: box
+    min_value: -20
+    max_value: 20
+    step: 1
+    unit_of_measurement: "°C"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 171
+          value: !lambda "return (int) lroundf(x);"
+
+  - platform: template
+    name: "Xtend P192 Heating Curve Slope"
+    id: p192
+    icon: mdi:chart-line
+    entity_category: config
+    mode: box
+    min_value: 0.0
+    max_value: 2.5
+    step: 0.01
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 192
+          value: !lambda "return (int) lroundf(x * 100);"
+
+  - platform: template
+    name: "Xtend P194 Max System Supply Temperature"
+    id: p194
+    icon: mdi:thermometer-alert
+    entity_category: config
+    mode: box
+    min_value: 20
+    max_value: 85
+    step: 1
+    unit_of_measurement: "°C"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 194
+          value: !lambda "return (int) lroundf(x);"
+
+  - platform: template
+    name: "Xtend P210 Heating Curve Shift"
+    id: p210
+    icon: mdi:arrow-up-down
+    entity_category: config
+    mode: box
+    min_value: -5
+    max_value: 40
+    step: 1
+    unit_of_measurement: "°C"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 210
+          value: !lambda "return (int) lroundf(x);"
+
+  # Expert Mode: any parameter by number, raw value as the API gives it
+  - platform: template
+    name: "Xtend Parameter Number"
+    id: param_number
+    icon: mdi:numeric
+    entity_category: config
+    mode: box
+    optimistic: true
+    initial_value: 0
+    min_value: 0
+    max_value: 255
+    step: 1
+    on_value:
+      - script.execute: show_selected
+
+  - platform: template
+    name: "Xtend Parameter New Value"
+    id: param_new_value
+    icon: mdi:pencil
+    entity_category: config
+    mode: box
+    optimistic: true
+    initial_value: 0
+    min_value: -32768
+    max_value: 32767
+    step: 1
+
+select:
+  - platform: template
+    name: "Xtend P100 Hybrid Mode"
+    id: p100
+    icon: mdi:fire-circle
+    entity_category: config
+    options:
+      - "0 - All electric"
+      - "1 - Minimum COP"
+      - "2 - Ecological"
+      - "3 - Economical"
+      - "4 - Maximum heat pump"
+      - "5 - Boiler only"
+      - "6 - Boiler as backup"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 100
+          value: !lambda "return atoi(x.c_str());"
+
+  - platform: template
+    name: "Xtend P172 Silent Mode"
+    id: p172
+    icon: mdi:volume-off
+    entity_category: config
+    options:
+      - "0 - Off"
+      - "1 - On, fixed 5 dB lower"
+      - "2 - On, compressor limited to P167"
+      - "3 - 5 dB lower below P171"
+    set_action:
+      - script.execute:
+          id: send_param
+          num: 172
+          value: !lambda "return atoi(x.c_str());"
+
 button:
+  - platform: template
+    name: "Xtend Write Parameter"
+    icon: mdi:content-save-alert
+    entity_category: config
+    on_press:
+      - if:
+          condition:
+            switch.is_on: expert_mode
+          then:
+            - script.execute:
+                id: send_param
+                num: !lambda "return (int) id(param_number).state;"
+                value: !lambda "return (int) id(param_new_value).state;"
+          else:
+            - text_sensor.template.publish:
+                id: param_write_status
+                state: "Expert Mode is off, nothing written"
   - platform: template
     name: "Xtend Poller Maintenance Mode"
     icon: mdi:wrench
@@ -645,6 +1063,12 @@ text_sensor:
   - platform: template
     name: "Xtend Poller IP"
     id: poller_ip
+    entity_category: diagnostic
+
+  - platform: template
+    name: "Xtend Parameter Write Status"
+    id: param_write_status
+    icon: mdi:message-text-outline
     entity_category: diagnostic
 
 sensor:
@@ -1032,5 +1456,13 @@ sensor:
     unit_of_measurement: "s"
     device_class: duration
     state_class: total_increasing
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+  # Expert Mode: current raw value of "Xtend Parameter Number"
+  - platform: template
+    name: "Xtend Parameter Current Value"
+    id: param_current_value
+    icon: mdi:numeric
     accuracy_decimals: 0
     entity_category: diagnostic
