@@ -2,7 +2,7 @@
 
 Read and adjust your **Intergas Xtend** hybrid heat pump in **Home Assistant**, fully local, with two stacked ESP32 boards running **ESPHome**. No cloud, no custom integration.
 
-> Tested on Xtend firmware **V0.90** (web-app v0.6.2). Reported working on **V1.10** (web-app v0.7.0) with `boiler_control_fields: ""`, see [Firmware](#firmware). Pull requests for other firmware versions are welcome.
+> Tested on Xtend firmware **V0.90** (web-app v0.6.2) and **V1.31**. Reported working on **V1.10** (web-app v0.7.0). ESP-1 detects the firmware itself, see [Firmware](#firmware). Pull requests for other firmware versions are welcome.
 
 ## Features
 
@@ -57,7 +57,6 @@ The Xtend has no ethernet. Its local API (`10.20.30.1`) is only reachable on the
 | `esp-1.yaml` | `home_ssid` / `home_password` | Your home WiFi, only used for OTA updates |
 | `esp-1.yaml` | `xtend_service_code` | Service menu code, only needed to write parameters. Default `15` |
 | `esp-1.yaml` | `use_address` | DHCP reservation of ESP-1 on your home WiFi |
-| `esp-1.yaml` | `boiler_control_fields` | Leave as is on V0.90. Set to `""` on firmware V1.10 and newer, see [Firmware](#firmware) |
 | `esp-2.yaml` | `ssid` / `password` | Your home WiFi |
 | `secrets.yaml` | `Fallback_Hotspot` | Password for the fallback hotspot of ESP-2 |
 
@@ -67,12 +66,15 @@ Place ESP-1 as close to the Xtend as you can. With a weak signal the connection 
 
 ## Firmware
 
-| Xtend firmware | Web app | `boiler_control_fields` | Notes |
+| Xtend firmware | Web app | Boiler control fields | Notes |
 |---|---|---|---|
-| V0.90 | v0.6.2 | `",b28c,b2bc"` (default) | Tested on my own unit |
-| V1.10 | v0.7.0 | `""` | Reported working in [issue #2](https://github.com/sanderlv/esphome-xtend-wifi-wifi/issues/2) |
+| V0.90 | v0.6.2 | yes | Tested on my own unit |
+| V1.10 | v0.7.0 | no | Reported working in [issue #2](https://github.com/sanderlv/esphome-xtend-wifi-wifi/issues/2) |
+| V1.31 | – | no | Tested on my own unit (December 2026) |
 
-Firmware V1.10 no longer has fields `b28c` and `b2bc`. When they are requested, the Xtend does not answer at all, which looks like a connection problem (**Xtend API Reachable** off). With `boiler_control_fields: ""` the other fields come back normally. **Xtend Boiler Control Flags** and **Xtend Boiler Flame State (raw)** then stay unknown.
+Firmware V1.10 and newer no longer has fields `b28c` and `b2bc`. When they are requested, the Xtend does not answer at all, which looks like a connection problem (**Xtend API Reachable** off).
+
+ESP-1 handles this itself. It first reads the firmware version (field `47e0`) and only asks for `b28c` and `b2bc` on firmware older than V1.10. Until the version is known, and after a request that gets no answer (for example after a firmware update of the Xtend), it asks only for the fields every firmware has and reads the version again. On V1.10 and newer **Xtend Boiler Control Flags** and **Xtend Boiler Flame State (raw)** stay unknown.
 
 After a firmware update, check which fields still exist: a field code is the block code plus the field code as used in the web app's JavaScript (`chunks_app.*.js`). Test the request in a browser on the Xtend WiFi: `http://10.20.30.1/api/stats/values?fields=...`.
 

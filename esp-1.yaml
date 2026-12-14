@@ -22,10 +22,9 @@ substitutions:
   home_ssid: YOURSSID                    # home WiFi, only used in maintenance mode
   home_password: YOUR PASSWORD
   xtend_service_code: "15"               # service menu code (15 is the default)
-  # Boiler control fields b28c and b2bc. Firmware V1.10 and newer no longer has
-  # them and then does not answer at all (time-out). On that firmware use:
-  #   boiler_control_fields: ""
-  boiler_control_fields: ",b28c,b2bc"
+  # Stats fields every firmware has. The boiler control fields b28c and b2bc
+  # only exist before V1.10 and are added automatically, see read_version.
+  stats_fields: "4133,47e0,503e,5041,506a,5077,5088,5099,50ae,50f2,50f7,6280,629c,62d1,62e7,63b3,63df,63f0,6505,6578,6579,65a7,65b0,65c1,65d0,65d9,6a53,6a8e,6ac5,6c26,6c33,6c53,6c66,6c8a,6ceb,6cfb,7160,71a7,7767,777d,77c3,77d2,77dd,7921,7940,79b3,7e2c,7e31,7e51,7e7a,7e81,7ed3,7ee6,8439,84d1,8e00,8e18,8e37,8ef9,f9f2"
 
 esp32:
   board: lolin_s3_mini
@@ -95,6 +94,16 @@ globals:
     type: std::string
     restore_value: false
     initial_value: '""'
+  # Firmware detection: until the version is known, ask only for the fields
+  # every firmware has, so the Xtend always answers
+  - id: version_known
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: boiler_fields
+    type: bool
+    restore_value: false
+    initial_value: "false"
 
 sensor:
   - platform: wifi_signal
@@ -116,6 +125,40 @@ text_sensor:
       internal: true
 
 script:
+  # Read the firmware version (field 47e0, e.g. "V1.31-") and decide whether
+  # to ask for b28c and b2bc. Firmware before V1.10 has them; V1.10 and newer
+  # does not answer at all when they are requested.
+  - id: read_version
+    mode: single
+    then:
+      - http_request.get:
+          url: "http://10.20.30.1/api/stats/values?fields=47e0"
+          capture_response: true
+          max_response_buffer_size: 256
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code != 200) {
+                    ESP_LOGW("xtend", "Version HTTP error: %d", response->status_code);
+                    return;
+                  }
+                  // Answer looks like {"stats":{"47e0":"V1.31-"}}
+                  size_t p = body.find("\"V");
+                  int major = 0, minor = 0;
+                  if (p == std::string::npos || sscanf(body.c_str() + p + 1, "V%d.%d", &major, &minor) != 2) {
+                    ESP_LOGW("xtend", "Version not found in: %s", body.c_str());
+                    return;
+                  }
+                  id(boiler_fields) = major == 0 || (major == 1 && minor < 10);
+                  id(version_known) = true;
+                  ESP_LOGI("xtend", "Firmware V%d.%02d: boiler control fields %s",
+                           major, minor, id(boiler_fields) ? "on" : "off");
+          on_error:
+            then:
+              - logger.log:
+                  level: WARN
+                  format: "Xtend version request failed"
+
   - id: enter_maintenance
     mode: single
     then:
@@ -287,8 +330,16 @@ interval:
               - lambda: "return !id(maintenance_mode);"
               - wifi.connected:
           then:
+            - if:
+                condition:
+                  lambda: "return !id(version_known);"
+                then:
+                  - script.execute: read_version
+                  - script.wait: read_version
             - http_request.get:
-                url: "http://10.20.30.1/api/stats/values?fields=4133,47e0,503e,5041,506a,5077,5088,5099,50ae,50f2,50f7,6280,629c,62d1,62e7,63b3,63df,63f0,6505,6578,6579,65a7,65b0,65c1,65d0,65d9,6a53,6a8e,6ac5,6c26,6c33,6c53,6c66,6c8a,6ceb,6cfb,7160,71a7,7767,777d,77c3,77d2,77dd,7921,7940,79b3,7e2c,7e31,7e51,7e7a,7e81,7ed3,7ee6,8439,84d1,8e00,8e18,8e37,8ef9,f9f2${boiler_control_fields}"
+                url: !lambda |-
+                  return std::string("http://10.20.30.1/api/stats/values?fields=${stats_fields}") +
+                         (id(boiler_fields) ? ",b28c,b2bc" : "");
                 capture_response: true
                 max_response_buffer_size: 4096
                 on_response:
@@ -297,6 +348,9 @@ interval:
                         if (response->status_code != 200) {
                           ESP_LOGW("xtend", "HTTP error: %d", response->status_code);
                           id(http_ok) = false;
+                          // Check the version again, e.g. after a firmware update
+                          id(version_known) = false;
+                          id(boiler_fields) = false;
                           return;
                         }
                         // Strip line breaks: one JSON document = one UART line
@@ -314,9 +368,12 @@ interval:
                     - logger.log:
                         level: WARN
                         format: "Xtend API request failed"
-                    - globals.set:
-                        id: http_ok
-                        value: "false"
+                    # No answer: maybe the firmware changed. Fall back to the
+                    # fields every firmware has and check the version again.
+                    - lambda: |-
+                        id(http_ok) = false;
+                        id(version_known) = false;
+                        id(boiler_fields) = false;
 
   # Service parameters change rarely: read them every 5 minutes
   - interval: 5min
