@@ -1557,6 +1557,7 @@ sensor:
   - platform: template
     name: "Xtend xStore, Setpoint"
     id: xstore_setpoint
+    disabled_by_default: true
     unit_of_measurement: "°C"
     device_class: temperature
     state_class: measurement
@@ -1565,6 +1566,7 @@ sensor:
   - platform: template
     name: "Xtend xStore, Temperature"
     id: xstore_temp
+    disabled_by_default: true
     unit_of_measurement: "°C"
     device_class: temperature
     state_class: measurement
@@ -1573,6 +1575,7 @@ sensor:
   - platform: template
     name: "Xtend xStore, Available"
     id: xstore_available
+    disabled_by_default: true
     unit_of_measurement: "%"
     state_class: measurement
     accuracy_decimals: 0
@@ -1580,6 +1583,7 @@ sensor:
   - platform: template
     name: "Xtend xStore, Volume"
     id: xstore_volume
+    disabled_by_default: true
     unit_of_measurement: "L"
     state_class: measurement
     accuracy_decimals: 0
@@ -1587,6 +1591,7 @@ sensor:
   - platform: template
     name: "Xtend xStore, Available Volume"
     id: xstore_available_volume
+    disabled_by_default: true
     unit_of_measurement: "L"
     state_class: measurement
     accuracy_decimals: 0
@@ -1594,6 +1599,7 @@ sensor:
   - platform: template
     name: "Xtend xStore Status (raw)"
     id: xstore_status_raw
+    disabled_by_default: true
     accuracy_decimals: 0
 
   - platform: template

@@ -130,11 +130,14 @@ The names come from the labels next to these fields in the Xtend web app.
 
 ### xStore (hot water tank)
 
-Have an Intergas xStore? Turn on **Xtend xStore Installed** (under *Configuration* on the ESP-2 device page). The setting survives a restart.
+The six xStore sensors are disabled by default, so they do not clutter Home Assistant when you have no xStore. Have an Intergas xStore? Do this once:
+
+1. Turn on **Xtend xStore Installed** (under *Configuration* on the ESP-2 device page). The setting survives a restart.
+2. Enable the six xStore sensors: *Settings → Devices & services → Entities*, search for "xStore", select them and choose **Enable**.
 
 | Xtend xStore Installed | Result in Home Assistant |
 |---|---|
-| Off (default) | The six xStore sensors stay unknown, nothing else changes |
+| Off (default) | The xStore sensors stay unknown, nothing else changes |
 | On | The xStore sensors show the values of your tank |
 
 | Entity | Unit |
