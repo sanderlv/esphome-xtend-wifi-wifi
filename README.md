@@ -2,7 +2,7 @@
 
 Read and adjust your **Intergas Xtend** hybrid heat pump in **Home Assistant**, fully local, with two stacked ESP32 boards running **ESPHome**. No cloud, no custom integration.
 
-> Tested on Xtend firmware **V0.90** (web-app v0.6.2) and **V1.31**. Reported working on **V1.10** (web-app v0.7.0). ESP-1 detects the firmware itself, see [Firmware](#firmware). Pull requests for other firmware versions are welcome.
+> Tested on Xtend firmware **V0.90** (web-app v0.6.2) and **V1.31** (web-app v0.8.2). Reported working on **V1.10** (web-app v0.7.0). ESP-1 detects the firmware itself, see [Firmware](#firmware). Pull requests for other firmware versions are welcome.
 
 ## Features
 
@@ -70,7 +70,7 @@ Place ESP-1 as close to the Xtend as you can. With a weak signal the connection 
 |---|---|---|---|
 | V0.90 | v0.6.2 | yes | Tested on my own unit |
 | V1.10 | v0.7.0 | no | Reported working in [issue #2](https://github.com/sanderlv/esphome-xtend-wifi-wifi/issues/2) |
-| V1.31 | – | no | Tested on my own unit (December 2026) |
+| V1.31 | v0.8.2 | no | Tested on my own unit (December 2026) |
 
 Firmware V1.10 and newer no longer has fields `b28c` and `b2bc`. When they are requested, the Xtend does not answer at all, which looks like a connection problem (**Xtend API Reachable** off).
 
