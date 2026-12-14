@@ -25,6 +25,11 @@ substitutions:
   # Stats fields every firmware has. The boiler control fields b28c and b2bc
   # only exist before V1.10 and are added automatically, see read_version.
   stats_fields: "4133,47e0,503e,5041,506a,5077,5088,5099,50ae,50f2,50f7,6280,629c,62d1,62e7,63b3,63df,63f0,6505,6578,6579,65a7,65b0,65c1,65d0,65d9,6a53,6a8e,6ac5,6c26,6c33,6c53,6c66,6c8a,6ceb,6cfb,7160,71a7,7767,777d,77c3,77d2,77dd,7921,7940,79b3,7e2c,7e31,7e51,7e7a,7e81,7ed3,7ee6,8439,84d1,8e00,8e18,8e37,8ef9,f9f2"
+  # Extra fields, only requested on firmware V1.31 and newer (tested there):
+  # requested compressor frequency, fan 2, pump and heater counters, system
+  # supply and setpoint, xStore. When a request with them fails three times in
+  # a row, ESP-1 stops asking for them until the next reboot.
+  extra_fields: "658a,6c61,4a22,4a3c,4aeb,4e13,4eeb,4e3a,7fec,621d,62ed,61eb,610b,6115,61ba,6101,6117"
 
 esp32:
   board: lolin_s3_mini
@@ -104,6 +109,14 @@ globals:
     type: bool
     restore_value: false
     initial_value: "false"
+  - id: extra_fields_on
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: extra_failures
+    type: int
+    restore_value: false
+    initial_value: "0"
 
 sensor:
   - platform: wifi_signal
@@ -150,9 +163,10 @@ script:
                     return;
                   }
                   id(boiler_fields) = major == 0 || (major == 1 && minor < 10);
+                  id(extra_fields_on) = id(extra_failures) < 3 && (major > 1 || (major == 1 && minor >= 31));
                   id(version_known) = true;
-                  ESP_LOGI("xtend", "Firmware V%d.%02d: boiler control fields %s",
-                           major, minor, id(boiler_fields) ? "on" : "off");
+                  ESP_LOGI("xtend", "Firmware V%d.%02d: boiler control fields %s, extra fields %s",
+                           major, minor, id(boiler_fields) ? "on" : "off", id(extra_fields_on) ? "on" : "off");
           on_error:
             then:
               - logger.log:
@@ -339,7 +353,8 @@ interval:
             - http_request.get:
                 url: !lambda |-
                   return std::string("http://10.20.30.1/api/stats/values?fields=${stats_fields}") +
-                         (id(boiler_fields) ? ",b28c,b2bc" : "");
+                         (id(boiler_fields) ? ",b28c,b2bc" : "") +
+                         (id(extra_fields_on) ? ",${extra_fields}" : "");
                 capture_response: true
                 max_response_buffer_size: 4096
                 on_response:
@@ -349,8 +364,11 @@ interval:
                           ESP_LOGW("xtend", "HTTP error: %d", response->status_code);
                           id(http_ok) = false;
                           // Check the version again, e.g. after a firmware update
+                          if (id(extra_fields_on) && ++id(extra_failures) >= 3)
+                            ESP_LOGW("xtend", "Extra fields disabled until reboot");
                           id(version_known) = false;
                           id(boiler_fields) = false;
+                          id(extra_fields_on) = false;
                           return;
                         }
                         // Strip line breaks: one JSON document = one UART line
@@ -362,6 +380,7 @@ interval:
                         line += '\n';
                         id(uart_bus).write_str(line.c_str());
                         id(http_ok) = true;
+                        if (id(extra_fields_on)) id(extra_failures) = 0;
                         ESP_LOGI("mem", "body: %u bytes, free heap: %u bytes", (unsigned) body.length(), (unsigned) esp_get_free_heap_size());
                 on_error:
                   then:
@@ -372,8 +391,11 @@ interval:
                     # fields every firmware has and check the version again.
                     - lambda: |-
                         id(http_ok) = false;
+                        if (id(extra_fields_on) && ++id(extra_failures) >= 3)
+                          ESP_LOGW("xtend", "Extra fields disabled until reboot");
                         id(version_known) = false;
                         id(boiler_fields) = false;
+                        id(extra_fields_on) = false;
 
   # Service parameters change rarely: read them every 5 minutes
   - interval: 5min

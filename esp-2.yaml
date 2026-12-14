@@ -158,6 +158,26 @@ esphome:
                     m["8ef9"] = std::make_tuple(id(boiler_ch_hours), 1.0f, false);
                     m["b2bc"] = std::make_tuple(id(boiler_flame_state_raw), 1.0f, false);
 
+                    // Extra fields (firmware V1.31 and newer)
+                    m["658a"] = std::make_tuple(id(freq_requested), 0.01f, true);
+                    m["6c61"] = std::make_tuple(id(fan2_speed), 1.0f, true);
+                    m["4a22"] = std::make_tuple(id(crankcase_heater_starts), 1.0f, false);
+                    m["4a3c"] = std::make_tuple(id(water_pump_starts), 1.0f, false);
+                    m["4aeb"] = std::make_tuple(id(base_pan_heater_starts), 1.0f, false);
+                    m["4e13"] = std::make_tuple(id(water_pump_hours), 1.0f, false);
+                    m["4eeb"] = std::make_tuple(id(crankcase_heater_hours), 1.0f, false);
+                    m["4e3a"] = std::make_tuple(id(base_pan_heater_hours), 1.0f, false);
+                    m["7fec"] = std::make_tuple(id(operational_mode_raw), 1.0f, false);
+                    m["621d"] = std::make_tuple(id(temp_system_supply), 0.01f, true);
+                    m["62ed"] = std::make_tuple(id(temp_system_setpoint), 0.01f, true);
+                    // xStore (domestic hot water tank): only shown with "Xtend xStore Installed" on
+                    m["61eb"] = std::make_tuple(id(xstore_setpoint), 0.01f, true);
+                    m["610b"] = std::make_tuple(id(xstore_temp), 0.01f, true);
+                    m["6115"] = std::make_tuple(id(xstore_available), 0.01f, true);
+                    m["61ba"] = std::make_tuple(id(xstore_volume), 1.0f, true);
+                    m["6101"] = std::make_tuple(id(xstore_available_volume), 0.01f, true);
+                    m["6117"] = std::make_tuple(id(xstore_status_raw), 1.0f, false);
+
                     // status_9.errorCode (4133)
                     auto &ec = id(error_code_map);
                     ec[0] = "No fault";
@@ -523,6 +543,9 @@ interval:
                               continue;
                             }
 
+                            // xStore fields (block 61): ignored when no xStore is installed
+                            if (code.rfind("61", 0) == 0 && !id(xstore_installed).state) continue;
+
                             // Generic numeric sensor (fallback when none of the codes above matched)
                             auto it = id(xtend_sensors).find(code);
                             if (it == id(xtend_sensors).end()) continue;
@@ -655,6 +678,21 @@ script:
       - switch.turn_off: expert_mode
 
 switch:
+  # Only for an Xtend with an xStore (domestic hot water tank). Off: the xStore
+  # sensors stay unknown.
+  - platform: template
+    name: "Xtend xStore Installed"
+    id: xstore_installed
+    icon: mdi:water-boiler
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_off_action:
+      - lambda: |-
+          for (auto *s : {id(xstore_setpoint), id(xstore_temp), id(xstore_available),
+                          id(xstore_volume), id(xstore_available_volume), id(xstore_status_raw)})
+            s->publish_state(NAN);
+
   - platform: template
     name: "Xtend Expert Mode"
     id: expert_mode
@@ -1439,6 +1477,123 @@ sensor:
   - platform: template
     name: "Xtend Boiler Flame State (raw)"
     id: boiler_flame_state_raw
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Xtend Requested Compressor Frequency"
+    id: freq_requested
+    unit_of_measurement: "Hz"
+    device_class: frequency
+    state_class: measurement
+    accuracy_decimals: 2
+
+  - platform: template
+    name: "Xtend Fan 2 Speed"
+    id: fan2_speed
+    unit_of_measurement: "rpm"
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Xtend Heat Pump, Crankcase Heater Starts"
+    id: crankcase_heater_starts
+    state_class: total_increasing
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Xtend Heat Pump, Water Pump Starts"
+    id: water_pump_starts
+    state_class: total_increasing
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Xtend Heat Pump, Base Pan Heater Starts"
+    id: base_pan_heater_starts
+    state_class: total_increasing
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Xtend Heat Pump, Water Pump Hours"
+    id: water_pump_hours
+    unit_of_measurement: "h"
+    state_class: total_increasing
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Xtend Heat Pump, Crankcase Heater Hours"
+    id: crankcase_heater_hours
+    unit_of_measurement: "h"
+    state_class: total_increasing
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Xtend Heat Pump, Base Pan Heater Hours"
+    id: base_pan_heater_hours
+    unit_of_measurement: "h"
+    state_class: total_increasing
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Xtend Operational Mode (raw)"
+    id: operational_mode_raw
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Xtend System, CH Water, Supply"
+    id: temp_system_supply
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 2
+
+  - platform: template
+    name: "Xtend System, CH Water, Setpoint"
+    id: temp_system_setpoint
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 2
+
+  - platform: template
+    name: "Xtend xStore, Setpoint"
+    id: xstore_setpoint
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 2
+
+  - platform: template
+    name: "Xtend xStore, Temperature"
+    id: xstore_temp
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 2
+
+  - platform: template
+    name: "Xtend xStore, Available"
+    id: xstore_available
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Xtend xStore, Volume"
+    id: xstore_volume
+    unit_of_measurement: "L"
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Xtend xStore, Available Volume"
+    id: xstore_available_volume
+    unit_of_measurement: "L"
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Xtend xStore Status (raw)"
+    id: xstore_status_raw
     accuracy_decimals: 0
 
   - platform: template

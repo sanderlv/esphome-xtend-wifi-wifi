@@ -6,7 +6,8 @@ Read and adjust your **Intergas Xtend** hybrid heat pump in **Home Assistant**, 
 
 ## Features
 
-- **66+ sensors**: power, COP, energy (works with the Energy dashboard), temperatures, refrigerant circuit, status, error and lockout codes, boiler data.
+- **80+ sensors**: power, COP, energy (works with the Energy dashboard), temperatures, refrigerant circuit, status, error and lockout codes, boiler data, pump and heater counters.
+- **xStore** (domestic hot water tank): optional sensors, switched on with **Xtend xStore Installed**.
 - **Service menu parameters**: the most useful settings are always available; **Expert Mode** gives access to any parameter P000–P255.
 - **OTA updates** for both boards, including the one on the Xtend's network.
 - **Diagnostics**: data watchdog, link and WiFi health, remote restart.
@@ -75,6 +76,23 @@ Place ESP-1 as close to the Xtend as you can. With a weak signal the connection 
 Firmware V1.10 and newer no longer has fields `b28c` and `b2bc`. When they are requested, the Xtend does not answer at all, which looks like a connection problem (**Xtend API Reachable** off).
 
 ESP-1 handles this itself. It first reads the firmware version (field `47e0`) and only asks for `b28c` and `b2bc` on firmware older than V1.10. Until the version is known, and after a request that gets no answer (for example after a firmware update of the Xtend), it asks only for the fields every firmware has and reads the version again. On V1.10 and newer **Xtend Boiler Control Flags** and **Xtend Boiler Flame State (raw)** stay unknown.
+
+### Extra fields (V1.31 and newer)
+
+On firmware V1.31 and newer ESP-1 also asks for these fields. If a request with them fails three times in a row, it stops asking for them until the next reboot, so an unknown field can never block the rest.
+
+| Field | Entity |
+|---|---|
+| `658a` | Xtend Requested Compressor Frequency |
+| `6c61` | Xtend Fan 2 Speed |
+| `4a22` / `4eeb` | Xtend Heat Pump, Crankcase Heater Starts / Hours |
+| `4a3c` / `4e13` | Xtend Heat Pump, Water Pump Starts / Hours |
+| `4aeb` / `4e3a` | Xtend Heat Pump, Base Pan Heater Starts / Hours |
+| `7fec` | Xtend Operational Mode (raw) |
+| `621d` / `62ed` | Xtend System, CH Water, Supply / Setpoint |
+| `61eb`, `610b`, `6115`, `61ba`, `6101`, `6117` | xStore: setpoint, temperature, available (%), volume, available volume, status (raw) |
+
+The names come from the labels next to these fields in the Xtend web app. The xStore sensors are not tested (my unit has no xStore) and stay unknown until **Xtend xStore Installed** is switched on.
 
 After a firmware update, check which fields still exist: a field code is the block code plus the field code as used in the web app's JavaScript (`chunks_app.*.js`). Test the request in a browser on the Xtend WiFi: `http://10.20.30.1/api/stats/values?fields=...`.
 
