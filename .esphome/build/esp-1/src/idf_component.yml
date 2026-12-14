@@ -1,5 +1,0 @@
-dependencies:
-  espressif/mdns:
-    version: 1.15.0
-  bblanchon/arduinojson:
-    version: 7.4.3
