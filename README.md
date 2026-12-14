@@ -32,7 +32,7 @@ No cloud, no Intergas app, no custom integration, no changes to the heat pump. P
 | Extra sensors: requested compressor frequency, fan 2, pump and heater counters, system supply and setpoint | ➖ | ➖ | ✅ |
 | xStore sensors | ➖ | ➖ | ❔ |
 | Service parameters: read | ✅ | ❔ | ✅ |
-| Service parameters: write | ✅ | ❔ | ❔ |
+| Service parameters: write | ✅ | ❔ | ✅ |
 | Firmware detection, nothing to configure | ✅ | ✅ | ✅ |
 
 ✅ tested on my own unit · ☑️ reported working by a user · ❔ should work, not tested yet · ➖ not available on this firmware
