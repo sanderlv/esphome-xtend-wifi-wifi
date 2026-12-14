@@ -1,18 +1,42 @@
 # ESPHome Intergas Xtend: WiFi-to-WiFi bridge
 
-Read and adjust your **Intergas Xtend** hybrid heat pump in **Home Assistant**, fully local, with two stacked ESP32 boards running **ESPHome**. No cloud, no custom integration.
+Read and adjust your **Intergas Xtend** hybrid heat pump in **Home Assistant**, fully local, with two stacked ESP32 boards running **ESPHome**.
 
-> Tested on Xtend firmware **V0.90** (web-app v0.6.2) and **V1.31** (web-app v0.8.2). Reported working on **V1.10** (web-app v0.7.0). ESP-1 detects the firmware itself, see [Firmware](#firmware). Pull requests for other firmware versions are welcome.
+No cloud, no Intergas app, no custom integration, no changes to the heat pump. Plug the boards into USB power near the Xtend and everything shows up as normal Home Assistant entities.
+
+![ESPHome](https://img.shields.io/badge/ESPHome-000000?logo=esphome&logoColor=white)
+![Home Assistant](https://img.shields.io/badge/Home%20Assistant-local-41BDF5?logo=homeassistant&logoColor=white)
+![Xtend firmware](https://img.shields.io/badge/Xtend%20firmware-V0.90%20%E2%80%93%20V1.31-2E7D32)
+![Cloud](https://img.shields.io/badge/cloud-none-lightgrey)
 
 ## Features
 
-- **80+ sensors**: power, COP, energy (works with the Energy dashboard), temperatures, refrigerant circuit, status, error and lockout codes, boiler data, pump and heater counters.
-- **xStore** (domestic hot water tank): optional sensors, switched on with **Xtend xStore Installed**.
-- **Service menu parameters**: the most useful settings are always available; **Expert Mode** gives access to any parameter P000–P255.
-- **OTA updates** for both boards, including the one on the Xtend's network.
-- **Diagnostics**: data watchdog, link and WiFi health, remote restart.
+| | |
+|---|---|
+| 📊 **80+ sensors** | Power, COP, energy (ready for the Energy dashboard), temperatures, refrigerant circuit, compressor and fan, pump and heater counters, status, error and lockout codes, boiler data |
+| 🔧 **Service menu in Home Assistant** | The most useful settings as number fields and dropdowns; **Expert Mode** reads and writes any parameter P000–P255 |
+| 🧠 **Automatic firmware detection** | ESP-1 reads the Xtend firmware and only asks for the fields that firmware has. After an Xtend firmware update it adapts by itself |
+| 🚿 **xStore ready** | Optional sensors for the Intergas xStore hot water tank, switched on with one switch |
+| 📡 **OTA updates** | For both boards, including the one on the Xtend's own network |
+| 🩺 **Diagnostics** | Data watchdog, link and WiFi health, remote restart |
 
 <img width="420" alt="Xtend service parameters in Home Assistant" src="images/xtend-parameters.gif" />
+
+## What works on which firmware
+
+| | V0.90 | V1.10 | V1.31 |
+|---|:-:|:-:|:-:|
+| Core sensors: power, COP, energy, temperatures, refrigerant circuit, status and error codes | ✅ | ☑️ | ✅ |
+| Boiler control flags and flame state (`b28c`, `b2bc`) | ✅ | ➖ | ➖ |
+| Extra sensors: requested compressor frequency, fan 2, pump and heater counters, system supply and setpoint | ➖ | ➖ | ✅ |
+| xStore sensors | ➖ | ➖ | ❔ |
+| Service parameters: read | ✅ | ❔ | ✅ |
+| Service parameters: write | ✅ | ❔ | ❔ |
+| Firmware detection, nothing to configure | ✅ | ✅ | ✅ |
+
+✅ tested on my own unit · ☑️ reported working by a user · ❔ should work, not tested yet · ➖ not available on this firmware
+
+Running another firmware? Check **Xtend Software Version** in Home Assistant and open an issue or pull request, so this table grows.
 
 ## How it works
 
@@ -67,19 +91,28 @@ Place ESP-1 as close to the Xtend as you can. With a weak signal the connection 
 
 ## Firmware
 
-| Xtend firmware | Web app | Boiler control fields | Notes |
-|---|---|---|---|
-| V0.90 | v0.6.2 | yes | Tested on my own unit |
-| V1.10 | v0.7.0 | no | Reported working in [issue #2](https://github.com/sanderlv/esphome-xtend-wifi-wifi/issues/2) |
-| V1.31 | v0.8.2 | no | Tested on my own unit (December 2026) |
+ESP-1 reads the firmware version (field `47e0`) first and then decides which fields to ask for. You do not need to configure anything.
 
-Firmware V1.10 and newer no longer has fields `b28c` and `b2bc`. When they are requested, the Xtend does not answer at all, which looks like a connection problem (**Xtend API Reachable** off).
+| Xtend firmware | Web app | Base fields (60) | Boiler control fields (2) | Extra fields (17) |
+|---|---|:-:|:-:|:-:|
+| older than V1.10, e.g. V0.90 | v0.6.2 | ✅ | ✅ | ➖ |
+| V1.10 up to V1.30 | v0.7.0 | ✅ | ➖ | ➖ |
+| V1.31 and newer | v0.8.2 | ✅ | ➖ | ✅ |
+| Version not known yet | | ✅ | ➖ | ➖ |
 
-ESP-1 handles this itself. It first reads the firmware version (field `47e0`) and only asks for `b28c` and `b2bc` on firmware older than V1.10. Until the version is known, and after a request that gets no answer (for example after a firmware update of the Xtend), it asks only for the fields every firmware has and reads the version again. On V1.10 and newer **Xtend Boiler Control Flags** and **Xtend Boiler Flame State (raw)** stay unknown.
+Why this matters: when the Xtend is asked for a field its firmware does not have, it does not answer at all. Without detection one missing field would look like a broken connection (**Xtend API Reachable** off) and all sensors would go to unknown.
+
+### Self-healing
+
+| Situation | What ESP-1 does |
+|---|---|
+| Just started | Asks only for the base fields until it knows the firmware version |
+| Request gets no answer, e.g. after the Xtend updated its firmware | Falls back to the base fields and reads the version again |
+| A request with the extra fields fails 3 times in a row | Stops asking for the extra fields until the next reboot, so they can never block the rest |
+
+On V1.10 and newer **Xtend Boiler Control Flags** and **Xtend Boiler Flame State (raw)** stay unknown, because those fields no longer exist. The flame is still visible in **Xtend Boiler, Heat Demand** ("Boiler flame detected").
 
 ### Extra fields (V1.31 and newer)
-
-On firmware V1.31 and newer ESP-1 also asks for these fields. If a request with them fails three times in a row, it stops asking for them until the next reboot, so an unknown field can never block the rest.
 
 | Field | Entity |
 |---|---|
@@ -90,11 +123,33 @@ On firmware V1.31 and newer ESP-1 also asks for these fields. If a request with 
 | `4aeb` / `4e3a` | Xtend Heat Pump, Base Pan Heater Starts / Hours |
 | `7fec` | Xtend Operational Mode (raw) |
 | `621d` / `62ed` | Xtend System, CH Water, Supply / Setpoint |
-| `61eb`, `610b`, `6115`, `61ba`, `6101`, `6117` | xStore: setpoint, temperature, available (%), volume, available volume, status (raw) |
+| `61eb`, `610b`, `6115`, `61ba`, `6101`, `6117` | xStore sensors, see below |
 
-The names come from the labels next to these fields in the Xtend web app. The xStore sensors are not tested (my unit has no xStore) and stay unknown until **Xtend xStore Installed** is switched on.
+The names come from the labels next to these fields in the Xtend web app.
 
-After a firmware update, check which fields still exist: a field code is the block code plus the field code as used in the web app's JavaScript (`chunks_app.*.js`). Test the request in a browser on the Xtend WiFi: `http://10.20.30.1/api/stats/values?fields=...`.
+### xStore (hot water tank)
+
+Have an Intergas xStore? Turn on **Xtend xStore Installed** (under *Configuration* on the ESP-2 device page). The setting survives a restart.
+
+| Xtend xStore Installed | Result in Home Assistant |
+|---|---|
+| Off (default) | The six xStore sensors stay unknown, nothing else changes |
+| On | The xStore sensors show the values of your tank |
+
+| Entity | Unit |
+|---|---|
+| Xtend xStore, Setpoint | °C |
+| Xtend xStore, Temperature | °C |
+| Xtend xStore, Available | % |
+| Xtend xStore, Volume | L |
+| Xtend xStore, Available Volume | L |
+| Xtend xStore Status (raw) | |
+
+My own unit has no xStore, so these are not tested yet. Feedback with a screenshot is very welcome.
+
+### After a firmware update
+
+Check which fields still exist: a field code is the block code plus the field code as used in the web app's JavaScript (`chunks_app.*.js`). Test the request in a browser on the Xtend WiFi: `http://10.20.30.1/api/stats/values?fields=...`.
 
 ## Updating ESP-1 (OTA)
 
