@@ -8,6 +8,7 @@ No cloud, no Intergas app, no custom integration, no changes to the heat pump. P
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-local-41BDF5?logo=homeassistant&logoColor=white)
 ![Xtend firmware](https://img.shields.io/badge/Xtend%20firmware-V0.90%20%E2%80%93%20V1.31-2E7D32)
 ![Cloud](https://img.shields.io/badge/cloud-none-lightgrey)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/sanderlv)
 
 ## Features
 
@@ -213,6 +214,10 @@ Fields the Xtend reports as not available (32767) show as unknown. Not every Xte
 ## Example
 
 <img width="423" height="1358" alt="Xtend entities in Home Assistant" src="https://github.com/user-attachments/assets/8da9e28a-c9f6-44da-8721-6e3009c3753a" />
+
+## Support
+
+This project is free and stays free. If it helps you get more out of your Xtend, you can [buy me a coffee on Ko-fi](https://ko-fi.com/sanderlv).
 
 ## Credits
 
