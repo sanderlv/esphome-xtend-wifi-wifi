@@ -50,22 +50,46 @@ The Xtend has no ethernet. Its local API (`10.20.30.1`) is only reachable on the
 
 ## Hardware
 
-- 2× ESP32-S3 board (the configs use the **Lolin S3 Mini**)
-- Pin headers to stack the boards: one female row, one male row
-- One USB power supply: only one board needs power, the other is fed through the 5V pin
+No special parts, no loose wires: two small ESP32 boards stacked on top of each other, like a D1 mini shield.
+
+### Shopping list
+
+| Part | Qty | Notes |
+|---|:-:|---|
+| **LOLIN S3 Mini** (ESP32-S3, by Wemos/LOLIN) | 2 | Pin headers are included with the board. Do not buy the "ESP32-S3 Super Mini": that is a different board with a different pinout |
+| USB-C cable | 1 | Must be a **data** cable for the first flash. A charge-only cable does not work |
+| USB power supply, 5 V, 1 A or more | 1 | A spare phone charger is fine |
+| Soldering iron and solder | | A basic iron is enough: 16 solder joints in total |
+
+### Which pins
+
+The boards are connected through **one row of 8 pins**: the outer row with TX and RX. All other rows stay empty.
+
+| Pin on the board | Used for |
+|---|---|
+| GPIO43 (TX) | Connected, not used |
+| GPIO44 (RX) | Connected, not used |
+| GPIO36 | Connected, not used |
+| GPIO35 | Connected, not used |
+| GPIO18 | Commands, ESP-2 → ESP-1 (maintenance, restart, parameters) |
+| GPIO16 | Data, ESP-1 → ESP-2 |
+| GND | Ground |
+| 5V | Power: one board feeds the other through this pin |
+
+Both boards sit the same way round, so every pin lands on the same pin of the other board: GPIO16 on GPIO16, GPIO18 on GPIO18. The configs use those two pins in opposite directions, so nothing has to cross.
+
+### Build it in 5 steps
+
+1. **Mark the boards** ESP-1 and ESP-2, for example with a dot of marker. ESP-1 goes on top.
+2. **ESP-2 (bottom board):** put the **female** header in the 8-pin row from the top (the side with the chip), sockets facing up. Solder it on the underside.
+3. **ESP-1 (top board):** put the **male** header in the same row from the underside, pins pointing down. Solder it on the top side.
+   *Tip:* plug the two headers into each other first and slide both boards on, then solder. Everything stays straight. Solder one pin per board, check that the header sits flat, then do the rest.
+4. **Check every joint:** shiny and cone-shaped, and no solder touching the neighbouring pin.
+5. **Flash both boards** (see [Installation](#installation)), then **stack** them: both chips facing up and both USB ports on the same side. Power them with **one** USB cable in either board, never two at the same time.
 
 <img width="313" height="233" alt="Stacked ESP32 boards" src="https://github.com/user-attachments/assets/251ef023-6764-42bf-aeac-7c378c0783f6" />
 
 <img width="318" height="366" alt="Stacked ESP32 boards, side view" src="https://github.com/user-attachments/assets/8fb8eb4b-185a-4cfb-b071-2ee483100aed" />
-
-### Wiring
-
-| ESP-1 | ESP-2 | Purpose |
-|---|---|---|
-| GPIO16 (TX) | GPIO16 (RX) | Data, ESP-1 → ESP-2 |
-| GPIO18 (RX) | GPIO18 (TX) | Commands, ESP-2 → ESP-1 (maintenance, restart, parameters) |
-| GND | GND | |
-| 5V | 5V | Power one board, the other is fed through this pin |
 
 ## Installation
 
