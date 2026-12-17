@@ -78,18 +78,22 @@ The boards are connected through **one row of 8 pins**: the outer row with TX an
 
 Both boards sit the same way round, so every pin lands on the same pin of the other board: GPIO16 on GPIO16, GPIO18 on GPIO18. The configs use those two pins in opposite directions, so nothing has to cross.
 
+| Top side: the used row runs along the edge (43, 44, 36, 35, 18, 16, GND, 5V) | Bottom side: the same row, with the pin labels |
+|:-:|:-:|
+| <img width="400" alt="LOLIN S3 Mini, top side" src="images/hardware-top.jpg" /> | <img width="300" alt="LOLIN S3 Mini, bottom side with pin labels" src="images/hardware-bottom.jpg" /> |
+
 ### Build it in 5 steps
 
-1. **Mark the boards** ESP-1 and ESP-2, for example with a dot of marker. ESP-1 goes on top.
-2. **ESP-2 (bottom board):** put the **female** header in the 8-pin row from the top (the side with the chip), sockets facing up. Solder it on the underside.
-3. **ESP-1 (top board):** put the **male** header in the same row from the underside, pins pointing down. Solder it on the top side.
+1. **Mark the boards** ESP-1 and ESP-2, for example with a sticker or a dot of marker. Which one goes on top does not matter; on the photos below ESP-1 is the bottom board.
+2. **Bottom board:** put the **female** header in the 8-pin row from the top (the side with the chip), sockets facing up. Solder it on the underside.
+3. **Top board:** put the **male** header in the same row from the underside, pins pointing down. Solder it on the top side.
    *Tip:* plug the two headers into each other first and slide both boards on, then solder. Everything stays straight. Solder one pin per board, check that the header sits flat, then do the rest.
 4. **Check every joint:** shiny and cone-shaped, and no solder touching the neighbouring pin.
 5. **Flash both boards** (see [Installation](#installation)), then **stack** them: both chips facing up and both USB ports on the same side. Power them with **one** USB cable in either board, never two at the same time.
 
-<img width="313" height="233" alt="Stacked ESP32 boards" src="https://github.com/user-attachments/assets/251ef023-6764-42bf-aeac-7c378c0783f6" />
-
-<img width="318" height="366" alt="Stacked ESP32 boards, side view" src="https://github.com/user-attachments/assets/8fb8eb4b-185a-4cfb-b071-2ee483100aed" />
+| Stacked, labelled ESP-1 and ESP-2 | Side view: one 8-pin header between the boards | Both USB ports on the same side |
+|:-:|:-:|:-:|
+| <img width="260" alt="Stacked boards, labelled esp-1 and esp-2" src="images/hardware-stack.jpg" /> | <img width="260" alt="Stacked boards, side view with the header" src="images/hardware-side.jpg" /> | <img width="260" alt="Stacked boards, both USB-C ports on the same side" src="images/hardware-usb.jpg" /> |
 
 ## Installation
 
